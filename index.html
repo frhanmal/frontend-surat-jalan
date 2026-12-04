@@ -7,6 +7,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="api-config.js"></script>
     <style>body { font-family: 'Inter', sans-serif; background-color: #f3f4f6; } .menu-card { transition: all 0.2s ease; cursor: pointer; } .menu-card:hover { transform: translateY(-3px); box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1); }</style>
 </head>
 <body>
@@ -15,14 +16,14 @@
         <div class="bg-white rounded-xl shadow border p-8 text-center">
             <i class="fas fa-cube text-5xl text-blue-600 mb-4"></i><h2 class="text-2xl font-bold mb-2">Pilih Role Anda</h2><p class="text-gray-500 mb-8">Pilih menu akses untuk masuk ke sistem.</p>
             <div class="space-y-4 text-left">
-                <!-- Menu Resepsionis (Password CCOS) -->
-                <div id="menu-resepsionis" onclick="loginResepsionis()" class="menu-card flex items-center p-4 border rounded-lg hover:border-blue-500 hover:bg-blue-50">
+                <!-- Menu Resepsionis -->
+                <div id="menu-resepsionis" onclick="loginRole('resepsionis', 'Akses Resepsionis', 'resepsionis.html')" class="menu-card flex items-center p-4 border rounded-lg hover:border-blue-500 hover:bg-blue-50">
                     <div class="bg-blue-100 text-blue-600 p-3 rounded-lg mr-4"><i class="fas fa-laptop text-xl"></i></div>
                     <div class="flex-1"><h3 class="font-bold text-gray-800">Resepsionis</h3><p class="text-sm text-gray-500">Buat Surat Jalan Baru</p></div><i class="fas fa-chevron-right text-gray-300"></i>
                 </div>
                 
-                <!-- Menu Driver -->
-                <div id="link-driver" onclick="navigateRole('driver.html')" class="menu-card flex items-center p-4 border rounded-lg hover:border-orange-500 hover:bg-orange-50">
+                <!-- Menu Driver (Password opsional dari pengaturan PIC Dashboard) -->
+                <div id="link-driver" onclick="loginDriver()" class="menu-card flex items-center p-4 border rounded-lg hover:border-orange-500 hover:bg-orange-50">
                     <div class="bg-orange-100 text-orange-600 p-3 rounded-lg mr-4"><i class="fas fa-truck text-xl"></i></div>
                     <div class="flex-1"><h3 class="font-bold text-gray-800">Driver</h3><p class="text-sm text-gray-500">Update Pengambilan Barang</p></div><i class="fas fa-chevron-right text-gray-300"></i>
                 </div>
@@ -33,10 +34,10 @@
                     <div class="flex-1"><h3 class="font-bold text-gray-800">Penerima</h3><p class="text-sm text-gray-500">Konfirmasi Terima & Tanda Tangan</p></div><i class="fas fa-chevron-right text-gray-300"></i>
                 </div>
                 
-                <!-- Menu PIC Dashboard (Password GSCCOS) -->
-                <div id="menu-pic" onclick="loginPIC()" class="menu-card flex items-center p-4 border rounded-lg hover:border-green-500 hover:bg-green-50">
+                <!-- Menu PIC Dashboard -->
+                <div id="menu-pic" onclick="loginRole('pic', 'Akses PIC Dashboard', 'dashboard.html')" class="menu-card flex items-center p-4 border rounded-lg hover:border-green-500 hover:bg-green-50">
                     <div class="bg-green-100 text-green-600 p-3 rounded-lg mr-4"><i class="fas fa-table-columns text-xl"></i></div>
-                    <div class="flex-1"><h3 class="font-bold text-gray-800">PIC Dashboard</h3><p class="text-sm text-gray-500">Monitoring & Rekap Data</p></div><i class="fas fa-chevron-right text-gray-300"></i>
+                    <div class="flex-1"><h3 class="font-bold text-gray-800">PIC Dashboard</h3><p class="text-sm text-gray-500">Monitoring, Rekap Data & Kelola Password</p></div><i class="fas fa-chevron-right text-gray-300"></i>
                 </div>
             </div>
         </div>
@@ -44,20 +45,45 @@
     
     <script>
         let scanIdGlobal = null;
+        let cachedPasswords = { resepsionis: 'CCOS', driver: '', pic: 'GSCCOS' };
+        let passwordsLoaded = false;
 
-        window.onload = function() {
+        window.onload = async function() {
             const urlParams = new URLSearchParams(window.location.search);
             scanIdGlobal = urlParams.get('scan_id');
 
             if (scanIdGlobal) {
-                // Hide Resepsionis dan PIC Dashboard jika diakses via Scan Barcode
                 const menuResepsionis = document.getElementById('menu-resepsionis');
                 const menuPic = document.getElementById('menu-pic');
-                
                 if(menuResepsionis) menuResepsionis.style.display = 'none';
                 if(menuPic) menuPic.style.display = 'none';
             }
+
+            try {
+                const latest = await SuratJalanAPI.getPasswords();
+                if (latest) {
+                    cachedPasswords = latest;
+                    passwordsLoaded = true;
+                }
+            } catch (err) {
+                console.warn('Menggunakan fallback password lokal sementara:', err);
+            }
         };
+
+        async function ensurePasswords() {
+            if (!passwordsLoaded) {
+                Swal.fire({ title: 'Memverifikasi Akses...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+                try {
+                    const latest = await SuratJalanAPI.getPasswords();
+                    if (latest) {
+                        cachedPasswords = latest;
+                        passwordsLoaded = true;
+                    }
+                } catch (e) {}
+                Swal.close();
+            }
+            return cachedPasswords;
+        }
 
         function navigateRole(targetPage) {
             if (scanIdGlobal) {
@@ -67,34 +93,54 @@
             }
         }
 
-        async function loginResepsionis() {
+        async function loginDriver() {
+            const passMap = await ensurePasswords();
+            const driverPass = passMap.driver ? String(passMap.driver).trim() : '';
+
+            // Jika password driver kosong, langsung masuk tanpa prompt password
+            if (!driverPass) {
+                navigateRole('driver.html');
+                return;
+            }
+
             const result = await Swal.fire({ 
-                title: 'Akses Resepsionis', 
+                title: 'Akses Driver', 
                 input: 'password', 
-                inputPlaceholder: 'Masukkan Password', 
+                inputPlaceholder: 'Masukkan Password Driver', 
                 showCancelButton: true,
-                confirmButtonColor: '#2563eb'
+                confirmButtonColor: '#ea580c'
             });
             if (result.isConfirmed) {
-                if (result.value === 'CCOS') {
-                    window.location.href = 'resepsionis.html';
+                if (result.value === driverPass) {
+                    sessionStorage.setItem('auth_driver', driverPass);
+                    navigateRole('driver.html');
                 } else {
-                    Swal.fire('Ditolak', 'Password salah!', 'error');
+                    Swal.fire('Ditolak', 'Password Driver salah!', 'error');
                 }
             }
         }
 
-        async function loginPIC() {
+        async function loginRole(roleKey, modalTitle, targetPage) {
+            const passMap = await ensurePasswords();
+            const expectedPass = passMap[roleKey] !== undefined ? String(passMap[roleKey]) : '';
+
+            if (!expectedPass) {
+                sessionStorage.setItem(`auth_${roleKey}`, 'OPEN');
+                window.location.href = targetPage;
+                return;
+            }
+
             const result = await Swal.fire({ 
-                title: 'Akses PIC Dashboard', 
+                title: modalTitle, 
                 input: 'password', 
                 inputPlaceholder: 'Masukkan Password', 
                 showCancelButton: true,
                 confirmButtonColor: '#2563eb'
             });
             if (result.isConfirmed) {
-                if (result.value === 'GSCCOS') {
-                    window.location.href = 'dashboard.html';
+                if (result.value === expectedPass) {
+                    sessionStorage.setItem(`auth_${roleKey}`, expectedPass);
+                    window.location.href = targetPage;
                 } else {
                     Swal.fire('Ditolak', 'Password salah!', 'error');
                 }

@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
+    <script src="api-config.js"></script>
     <style id="print-style-dinamis">
         /* Style default: Kertas Normal / A4 untuk cetak Surat Induk */
         @media print {
@@ -29,7 +30,11 @@
     <div class="max-w-7xl mx-auto p-4 mt-6 no-print" id="app-container">
         <div class="flex flex-col md:flex-row justify-between items-end mb-4 gap-4">
             <div><h2 class="text-2xl font-bold">DATA PENGIRIMAN</h2></div>
-            <div class="flex gap-3"><div class="relative w-64"><i class="fas fa-search absolute left-3 top-3 text-gray-400"></i><input type="text" id="pic-search" oninput="renderTable(this.value)" placeholder="Cari ID, Barang..." class="w-full border pl-10 p-2 rounded outline-none focus:ring-2"></div><button onclick="exportCSV()" class="bg-green-600 text-white px-4 py-2 rounded font-semibold shadow-sm hover:bg-green-700"><i class="fas fa-download mr-2"></i> Export</button></div>
+            <div class="flex flex-wrap gap-3">
+                <div class="relative w-64"><i class="fas fa-search absolute left-3 top-3 text-gray-400"></i><input type="text" id="pic-search" oninput="renderTable(this.value)" placeholder="Cari ID, Barang..." class="w-full border pl-10 p-2 rounded outline-none focus:ring-2"></div>
+                <button onclick="bukaModalPassword()" class="bg-amber-600 text-white px-4 py-2 rounded font-semibold shadow-sm hover:bg-amber-700"><i class="fas fa-key mr-2"></i> Kelola Password</button>
+                <button onclick="exportCSV()" class="bg-green-600 text-white px-4 py-2 rounded font-semibold shadow-sm hover:bg-green-700"><i class="fas fa-download mr-2"></i> Export</button>
+            </div>
         </div>
         <div class="bg-white rounded-xl shadow border overflow-x-auto">
             <table class="w-full text-left text-sm whitespace-nowrap">
@@ -63,7 +68,6 @@
     <div id="print-barcode-area" style="display: none;" class="bg-white"><div id="barcode-dynamic-container"></div></div>
 
     <script>
-        const API_URL = 'https://backend-surat-jalan.vercel.app/api/surat-jalan';
         let dbCache = [];
 
         function ubahStylePrint(tipe) {
@@ -93,7 +97,7 @@
         }
 
         window.onload = async () => {
-            try { const res = await fetch(API_URL); dbCache = await res.json(); renderTable(); } 
+            try { dbCache = await SuratJalanAPI.getAll(); renderTable(); } 
             catch (err) { document.getElementById('table-body').innerHTML = `<tr><td colspan="6" class="p-4 text-center text-red-500">Gagal terhubung ke Backend API</td></tr>`; }
         };
 
@@ -234,6 +238,86 @@
                     }, 400);
                 }
             });
+        }
+
+        async function bukaModalPassword() {
+            Swal.fire({ title: 'Memuat Pengaturan Password...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+            let currentPass = { resepsionis: 'CCOS', driver: '', pic: 'GSCCOS' };
+            try {
+                const res = await SuratJalanAPI.getPasswords();
+                if (res) currentPass = res;
+            } catch (e) {
+                Swal.fire('Error', 'Gagal mengambil pengaturan password dari Spreadsheet', 'error');
+                return;
+            }
+
+            const { value: formValues } = await Swal.fire({
+                title: '<i class="fas fa-key text-amber-600 mr-2"></i>Kelola Password Akses',
+                html: `
+                    <div class="text-left space-y-4 text-sm mt-2">
+                        <div class="bg-blue-50 p-3 rounded border border-blue-200">
+                            <label class="block font-bold text-blue-900 mb-1">Password Menu Resepsionis</label>
+                            <div class="relative">
+                                <input id="swal-pass-resepsionis" type="password" value="${currentPass.resepsionis || ''}" placeholder="Kosongkan jika tanpa password" class="w-full border p-2 pr-10 rounded bg-white">
+                                <button type="button" onclick="togglePassVisibility('swal-pass-resepsionis', this)" class="absolute right-2 top-2 text-gray-500 hover:text-gray-800"><i class="fas fa-eye"></i></button>
+                            </div>
+                        </div>
+                        <div class="bg-orange-50 p-3 rounded border border-orange-200">
+                            <label class="block font-bold text-orange-900 mb-1">Password Menu Driver</label>
+                            <div class="relative">
+                                <input id="swal-pass-driver" type="password" value="${currentPass.driver || ''}" placeholder="Kosongkan agar Driver bebas akses" class="w-full border p-2 pr-10 rounded bg-white">
+                                <button type="button" onclick="togglePassVisibility('swal-pass-driver', this)" class="absolute right-2 top-2 text-gray-500 hover:text-gray-800"><i class="fas fa-eye"></i></button>
+                            </div>
+                            <p class="text-[11px] text-orange-700 mt-1">*Jika dikosongkan, Driver bisa langsung masuk tanpa password.</p>
+                        </div>
+                        <div class="bg-green-50 p-3 rounded border border-green-200">
+                            <label class="block font-bold text-green-900 mb-1">Password PIC Dashboard (Admin)</label>
+                            <div class="relative">
+                                <input id="swal-pass-pic" type="password" value="${currentPass.pic || ''}" placeholder="Wajib diisi" class="w-full border p-2 pr-10 rounded bg-white">
+                                <button type="button" onclick="togglePassVisibility('swal-pass-pic', this)" class="absolute right-2 top-2 text-gray-500 hover:text-gray-800"><i class="fas fa-eye"></i></button>
+                            </div>
+                        </div>
+                    </div>
+                `,
+                focusConfirm: false,
+                showCancelButton: true,
+                confirmButtonText: '<i class="fas fa-save mr-2"></i>Simpan Perubahan',
+                cancelButtonText: 'Batal',
+                confirmButtonColor: '#d97706',
+                preConfirm: () => {
+                    const picPass = document.getElementById('swal-pass-pic').value.trim();
+                    if (!picPass) {
+                        Swal.showValidationMessage('Password PIC Dashboard tidak boleh kosong!');
+                        return false;
+                    }
+                    return {
+                        resepsionis: document.getElementById('swal-pass-resepsionis').value.trim(),
+                        driver: document.getElementById('swal-pass-driver').value.trim(),
+                        pic: picPass
+                    };
+                }
+            });
+
+            if (formValues) {
+                Swal.fire({ title: 'Menyimpan ke Spreadsheet...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+                try {
+                    await SuratJalanAPI.updatePasswords(formValues);
+                    Swal.fire('Berhasil!', 'Password untuk Resepsionis, Driver, dan PIC Dashboard telah diperbarui.', 'success');
+                } catch (err) {
+                    Swal.fire('Error', err.message || 'Gagal menyimpan password', 'error');
+                }
+            }
+        }
+
+        function togglePassVisibility(inputId, btn) {
+            const inp = document.getElementById(inputId);
+            if (inp.type === 'password') {
+                inp.type = 'text';
+                btn.innerHTML = '<i class="fas fa-eye-slash"></i>';
+            } else {
+                inp.type = 'password';
+                btn.innerHTML = '<i class="fas fa-eye"></i>';
+            }
         }
 
         function exportCSV() {

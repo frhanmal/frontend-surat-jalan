@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
+    <script src="api-config.js"></script>
     <style id="print-style-dinamis">
         /* Style default: Kertas Normal / A4 untuk cetak Surat Induk */
         @media print {
@@ -86,7 +87,6 @@
     <div id="print-barcode-area" style="display: none;" class="bg-white"><div id="barcode-dynamic-container"></div></div>
 
     <script>
-        const API_URL = 'https://backend-surat-jalan.vercel.app/api/surat-jalan';
         let itemCounter = 1, generatedData = [];
 
         function ubahStylePrint(tipe) {
@@ -141,8 +141,10 @@
             const blocks = document.querySelectorAll('.item-block');
             generatedData = [];
 
-            blocks.forEach(block => {
-                const newID = `SJ-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
+            blocks.forEach((block, idx) => {
+                const ms = String((Date.now() + idx) % 100).padStart(2, '0');
+                const rnd = Math.floor(10 + Math.random() * 90);
+                const newID = `SJ-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${ms}${rnd}`;
                 generatedData.push({
                     id: newID, waktu_dibuat: new Date().toLocaleString('id-ID'),
                     pengirim: block.querySelector('.i-pengirim').value, up: block.querySelector('.i-up').value,
@@ -151,10 +153,9 @@
                 });
             });
 
-            Swal.fire({ title: 'Menyimpan Data...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+            Swal.fire({ title: 'Menyimpan ke Spreadsheet...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
             try {
-                const res = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(generatedData) });
-                if (!res.ok) throw new Error();
+                await SuratJalanAPI.createItems(generatedData);
                 
                 document.getElementById('form-resepsionis').reset();
                 document.getElementById('resepsionis-form-container').classList.add('hidden');

@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
     <script src="https://cdn.jsdelivr.net/npm/signature_pad@4.0.0/dist/signature_pad.umd.min.js"></script>
+    <script src="api-config.js"></script>
     <style>body { font-family: 'Inter', sans-serif; background-color: #f3f4f6; }</style>
 </head>
 <body class="bg-gray-100">
@@ -49,7 +50,6 @@
     </div>
 
     <script>
-        const API_URL = 'https://backend-surat-jalan.vercel.app/api/surat-jalan';
         let sigPad = null, currentActiveID = null, db = [], html5QrcodeScanner = null, mediaStream = null;
         let base64Img = ''; // Dikembalikan seperti semula
 
@@ -89,26 +89,29 @@
             const renderCanvas = (imageObj) => {
                 const canvas = document.createElement('canvas');
                 const ctx = canvas.getContext('2d');
-                canvas.width = imageObj.width;
-                canvas.height = imageObj.height;
-                ctx.drawImage(imageObj, 0, 0);
+                // Resize agar muat di batas maksimal 50.000 karakter per sel Google Sheets
+                const maxWidth = 420;
+                const scale = imageObj.width > maxWidth ? (maxWidth / imageObj.width) : 1;
+                canvas.width = Math.round(imageObj.width * scale);
+                canvas.height = Math.round(imageObj.height * scale);
+                ctx.drawImage(imageObj, 0, 0, canvas.width, canvas.height);
 
                 const sekarang = new Date();
                 const timestampText = sekarang.toLocaleString('id-ID');
 
-                const fontSize = Math.max(16, canvas.width / 40);
-                ctx.font = `normal ${fontSize}px Arial`; 
+                const fontSize = Math.max(12, Math.round(canvas.width / 28));
+                ctx.font = `bold ${fontSize}px Arial`; 
                 ctx.fillStyle = 'yellow';
-                ctx.lineWidth = Math.max(1, fontSize / 20);
+                ctx.lineWidth = Math.max(1, fontSize / 15);
                 ctx.strokeStyle = 'black';
 
-                const paddingX = 15;
-                const paddingY = canvas.height - 15;
+                const paddingX = 10;
+                const paddingY = canvas.height - 10;
 
                 ctx.strokeText(timestampText, paddingX, paddingY);
                 ctx.fillText(timestampText, paddingX, paddingY);
 
-                callback(canvas.toDataURL('image/jpeg', 0.7));
+                callback(canvas.toDataURL('image/jpeg', 0.5));
             };
 
             if (isFileObj) {
@@ -161,8 +164,15 @@
             const inputVal = document.getElementById('penerima-search-id').value.trim(); if(!inputVal) return;
             Swal.fire({ title: 'Mencari...', didOpen: () => Swal.showLoading() });
             try {
-                const res = await fetch(API_URL); db = await res.json(); Swal.close();
-                const data = db.find(x => x.id === inputVal || x.id.endsWith(inputVal));
+                db = await SuratJalanAPI.getAll(); Swal.close();
+                let data = db.find(x => String(x.id) === inputVal);
+                if (!data) {
+                    const cocokList = db.filter(x => String(x.id).endsWith(inputVal));
+                    if (cocokList.length > 0) {
+                        const aktif = cocokList.filter(x => x.status === 'Sedang Dikirim');
+                        data = aktif.length > 0 ? aktif[aktif.length - 1] : cocokList[cocokList.length - 1];
+                    }
+                }
                 
                 if (!data) return Swal.fire('Error', 'Barang tidak ditemukan!', 'error');
                 if (data.status === 'Terkirim Selesai') return Swal.fire('Info', 'Barang sudah Selesai.', 'info');
@@ -179,26 +189,29 @@
         async function submitPenerima(event) {
             event.preventDefault();
             
-            // Dikembalikan ke format awal yang berjalan
+            const nama = document.getElementById('p-nama').value.trim();
+            const nrp = document.getElementById('p-nrp').value.trim();
+            const foto = document.getElementById('p-foto-value').value || base64Img;
+            const ttd = (sigPad && !sigPad.isEmpty()) ? sigPad.toDataURL('image/png') : '';
+
+            if (!nama || !nrp || !foto || !ttd) {
+                return Swal.fire('Peringatan', 'Nama, NRP, Foto Bukti Fisik, dan Tanda Tangan wajib diisi lengkap!', 'warning');
+            }
+
             const payload = { 
                 id: currentActiveID, 
-                penerima_nama: document.getElementById('p-nama').value, 
-                penerima_nrp: document.getElementById('p-nrp').value, 
-                foto_penerima: base64Img, 
-                ttd_penerima: sigPad.toDataURL(), 
+                penerima_nama: nama, 
+                penerima_nrp: nrp, 
+                foto_penerima: foto, 
+                ttd_penerima: ttd, 
                 waktu_diterima: new Date().toLocaleString('id-ID') 
             };
             
             Swal.fire({ title: 'Memproses Data...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
             try {
-                const res = await fetch('https://backend-surat-jalan.vercel.app/api/surat-jalan/penerima', { 
-                    method: 'PUT', 
-                    headers: { 'Content-Type': 'application/json' }, 
-                    body: JSON.stringify(payload) 
-                });
-                if (!res.ok) throw new Error();
+                await SuratJalanAPI.updatePenerima(payload);
                 Swal.fire('Berhasil!', 'Barang telah diterima.', 'success').then(() => { location.reload(); });
-            } catch (err) { Swal.fire('Error', 'Gagal mengupdate server', 'error'); }
+            } catch (err) { Swal.fire('Error', err.message || 'Gagal mengupdate server', 'error'); }
         }
     </script>
 </body>
