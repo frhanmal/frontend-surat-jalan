@@ -28,19 +28,57 @@
 <body>
     <nav class="bg-blue-800 text-white p-4 shadow-md no-print flex justify-between items-center"><div class="flex items-center gap-3"><i class="fas fa-table-columns text-2xl"></i><h1 class="text-xl font-bold">Dashboard PIC</h1></div><a href="index.html" class="bg-white text-blue-800 px-4 py-2 rounded font-semibold text-sm hover:bg-gray-100"><i class="fas fa-arrow-left mr-2"></i> Kembali</a></nav>
     <div class="max-w-7xl mx-auto p-4 mt-6 no-print" id="app-container">
-        <div class="flex flex-col md:flex-row justify-between items-end mb-4 gap-4">
+        <div class="flex flex-col lg:flex-row justify-between items-start lg:items-end mb-4 gap-4">
             <div><h2 class="text-2xl font-bold">DATA PENGIRIMAN</h2></div>
-            <div class="flex flex-wrap gap-3">
-                <div class="relative w-64"><i class="fas fa-search absolute left-3 top-3 text-gray-400"></i><input type="text" id="pic-search" oninput="renderTable(this.value)" placeholder="Cari ID, Barang..." class="w-full border pl-10 p-2 rounded outline-none focus:ring-2"></div>
-                <button onclick="bukaModalPassword()" class="bg-amber-600 text-white px-4 py-2 rounded font-semibold shadow-sm hover:bg-amber-700"><i class="fas fa-key mr-2"></i> Kelola Password</button>
-                <button onclick="exportCSV()" class="bg-green-600 text-white px-4 py-2 rounded font-semibold shadow-sm hover:bg-green-700"><i class="fas fa-download mr-2"></i> Export</button>
+            <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+                <!-- Pilihan Jumlah Baris -->
+                <div class="flex items-center gap-1.5 bg-white border rounded px-2.5 py-2 text-sm">
+                    <span class="text-gray-500 text-xs font-semibold">Tampilkan:</span>
+                    <select id="rows-per-page" onchange="changeRowsPerPage(this.value)" class="font-bold text-gray-800 outline-none bg-transparent cursor-pointer">
+                        <option value="20" selected>20</option>
+                        <option value="50">50</option>
+                        <option value="100">100</option>
+                        <option value="all">Semua</option>
+                    </select>
+                </div>
+
+                <!-- Filter Tanggal Kalender -->
+                <div class="flex items-center gap-1 bg-white border rounded px-2.5 py-1.5 text-sm">
+                    <i class="fas fa-calendar-alt text-gray-400"></i>
+                    <input type="date" id="pic-date-filter" onchange="onFilterChange()" title="Filter berdasarkan tanggal pembuatan" class="outline-none text-gray-700 text-sm cursor-pointer">
+                    <button type="button" id="btn-clear-date" onclick="clearDateFilter()" title="Hapus filter tanggal" class="hidden text-red-500 hover:text-red-700 ml-1 text-xs font-bold"><i class="fas fa-times"></i></button>
+                </div>
+
+                <!-- Pencarian Teks -->
+                <div class="relative flex-1 sm:w-56">
+                    <i class="fas fa-search absolute left-3 top-3 text-gray-400"></i>
+                    <input type="text" id="pic-search" oninput="onFilterChange()" placeholder="Cari ID, Barang..." class="w-full border pl-9 pr-3 py-2 rounded outline-none focus:ring-2 text-sm bg-white">
+                </div>
+
+                <button onclick="bukaModalPassword()" class="bg-amber-600 text-white px-3.5 py-2 rounded font-semibold shadow-sm hover:bg-amber-700 text-sm"><i class="fas fa-key mr-1.5"></i> Kelola Password</button>
+                <button onclick="exportCSV()" class="bg-green-600 text-white px-3.5 py-2 rounded font-semibold shadow-sm hover:bg-green-700 text-sm"><i class="fas fa-download mr-1.5"></i> Export</button>
             </div>
         </div>
+
         <div class="bg-white rounded-xl shadow border overflow-x-auto">
             <table class="w-full text-left text-sm whitespace-nowrap">
                 <thead class="bg-gray-50 border-b text-gray-600 text-xs font-bold uppercase"><tr><th class="p-4">ID / Waktu</th><th class="p-4">Pengirim & Penerima</th><th class="p-4">Barang & Tujuan</th><th class="p-4">Status & Timeline</th><th class="p-4">Foto & TTD</th><th class="p-4 text-center">Aksi</th></tr></thead>
                 <tbody id="table-body" class="divide-y"><tr><td colspan="6" class="p-4 text-center text-gray-500">Memuat data...</td></tr></tbody>
             </table>
+
+            <!-- Navigasi Halaman (Geser Kiri / Kanan) -->
+            <div id="pagination-bar" class="flex flex-col sm:flex-row justify-between items-center gap-3 px-4 py-3 bg-gray-50 border-t text-sm text-gray-600">
+                <div id="pagination-info" class="font-medium">Menampilkan 0 - 0 dari 0 data</div>
+                <div class="flex items-center gap-2">
+                    <button id="btn-prev-page" onclick="prevPage()" class="px-3 py-1.5 bg-white border rounded font-semibold text-gray-700 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1">
+                        <i class="fas fa-chevron-left"></i> Sebelumnya
+                    </button>
+                    <span id="pagination-page-indicator" class="px-3 py-1 font-bold text-gray-800 bg-white border rounded">1 / 1</span>
+                    <button id="btn-next-page" onclick="nextPage()" class="px-3 py-1.5 bg-white border rounded font-semibold text-gray-700 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1">
+                        Berikutnya <i class="fas fa-chevron-right"></i>
+                    </button>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -69,6 +107,85 @@
 
     <script>
         let dbCache = [];
+        let currentPage = 1;
+        let rowsPerPage = 20;
+
+        // Parse string tanggal dari spreadsheet (e.g. "7/11/2026, 18.46.15" atau ISO) menjadi objek Date
+        function parseWaktuDibuat(waktuStr, fallbackId = '') {
+            if (waktuStr) {
+                const str = String(waktuStr).trim();
+                // Format Indonesia / lokal: D/M/YYYY atau DD/MM/YYYY
+                const matchSlash = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+                if (matchSlash) {
+                    const day = parseInt(matchSlash[1], 10);
+                    const month = parseInt(matchSlash[2], 10) - 1;
+                    const year = parseInt(matchSlash[3], 10);
+                    const d = new Date(year, month, day);
+                    if (!isNaN(d.getTime())) return d;
+                }
+                // Format YYYY-MM-DD (ISO)
+                const matchIso = str.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+                if (matchIso) {
+                    const year = parseInt(matchIso[1], 10);
+                    const month = parseInt(matchIso[2], 10) - 1;
+                    const day = parseInt(matchIso[3], 10);
+                    const d = new Date(year, month, day);
+                    if (!isNaN(d.getTime())) return d;
+                }
+                const parsed = new Date(str);
+                if (!isNaN(parsed.getTime())) return parsed;
+            }
+            // Fallback dari format ID SJ-YYMMDD-XXXX jika waktu_dibuat kosong
+            const matchId = String(fallbackId).match(/SJ-(\d{2})(\d{2})(\d{2})-/);
+            if (matchId) {
+                const year = 2000 + parseInt(matchId[1], 10);
+                const month = parseInt(matchId[2], 10) - 1;
+                const day = parseInt(matchId[3], 10);
+                return new Date(year, month, day);
+            }
+            return new Date();
+        }
+
+        function formatTanggalYYYYMMDD(dateObj) {
+            const y = dateObj.getFullYear();
+            const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+            const d = String(dateObj.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function changeRowsPerPage(val) {
+            rowsPerPage = val === 'all' ? 'all' : parseInt(val, 10);
+            currentPage = 1;
+            renderTable();
+        }
+
+        function onFilterChange() {
+            const dateVal = document.getElementById('pic-date-filter').value;
+            const clearBtn = document.getElementById('btn-clear-date');
+            if (dateVal) clearBtn.classList.remove('hidden');
+            else clearBtn.classList.add('hidden');
+            currentPage = 1;
+            renderTable();
+        }
+
+        function clearDateFilter() {
+            document.getElementById('pic-date-filter').value = '';
+            document.getElementById('btn-clear-date').classList.add('hidden');
+            currentPage = 1;
+            renderTable();
+        }
+
+        function prevPage() {
+            if (currentPage > 1) {
+                currentPage--;
+                renderTable();
+            }
+        }
+
+        function nextPage() {
+            currentPage++;
+            renderTable();
+        }
 
         function ubahStylePrint(tipe) {
             const style = document.getElementById('print-style-dinamis');
@@ -101,12 +218,46 @@
             catch (err) { document.getElementById('table-body').innerHTML = `<tr><td colspan="6" class="p-4 text-center text-red-500">Gagal terhubung ke Backend API</td></tr>`; }
         };
 
-        function renderTable(searchTerm = '') {
+        function renderTable() {
             const tbody = document.getElementById('table-body'); tbody.innerHTML = '';
-            const term = searchTerm.toLowerCase();
-            dbCache.forEach(d => {
-                if(term && !`${d.id} ${d.pengirim} ${d.up} ${d.barang} ${d.tujuan}`.toLowerCase().includes(term)) return;
+            const term = (document.getElementById('pic-search')?.value || '').toLowerCase();
+            const dateFilter = document.getElementById('pic-date-filter')?.value || '';
 
+            const filtered = dbCache.filter(d => {
+                if (term && !`${d.id} ${d.pengirim} ${d.up} ${d.barang} ${d.tujuan}`.toLowerCase().includes(term)) {
+                    return false;
+                }
+                if (dateFilter) {
+                    const itemDate = parseWaktuDibuat(d.waktu_dibuat, d.id);
+                    if (formatTanggalYYYYMMDD(itemDate) !== dateFilter) return false;
+                }
+                return true;
+            });
+
+            const totalItems = filtered.length;
+            const limit = rowsPerPage === 'all' ? (totalItems || 1) : rowsPerPage;
+            const totalPages = Math.max(1, Math.ceil(totalItems / limit));
+            if (currentPage > totalPages) currentPage = totalPages;
+            if (currentPage < 1) currentPage = 1;
+
+            const startIdx = (currentPage - 1) * limit;
+            const endIdx = rowsPerPage === 'all' ? totalItems : Math.min(startIdx + limit, totalItems);
+            const pageItems = filtered.slice(startIdx, endIdx);
+
+            // Update info & tombol pagination
+            document.getElementById('pagination-info').innerText = totalItems === 0
+                ? 'Tidak ada data yang cocok'
+                : `Menampilkan ${startIdx + 1} - ${endIdx} dari ${totalItems} data`;
+            document.getElementById('pagination-page-indicator').innerText = `${currentPage} / ${totalPages}`;
+            document.getElementById('btn-prev-page').disabled = currentPage <= 1;
+            document.getElementById('btn-next-page').disabled = currentPage >= totalPages;
+
+            if (pageItems.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="6" class="p-6 text-center text-gray-500">Tidak ada data pengiriman ditemukan.</td></tr>`;
+                return;
+            }
+
+            pageItems.forEach(d => {
                 let statusHtml = '';
                 if(d.status === 'Di Resepsionis') statusHtml = `<span class="px-2 py-1 bg-yellow-200 text-yellow-800 rounded text-xs font-bold">Di Resepsionis</span>`;
                 else if(d.status === 'Sedang Dikirim') statusHtml = `<span class="px-2 py-1 bg-blue-200 text-blue-800 rounded text-xs font-bold">Sedang Dikirim</span><br><div class="mt-1 text-xs text-gray-500">Driver: ${d.driver_nama} <br><span class="text-[10px]">(${d.waktu_diambil})</span></div>`;
@@ -124,7 +275,7 @@
                         <td class="p-4 align-top"><span class="text-xs text-gray-500">Pengirim:</span> <strong>${d.pengirim}</strong><br><span class="text-xs text-gray-500">Penerima:</span> <strong>${d.up}</strong></td>
                         <td class="p-4 align-top"><span class="font-bold text-gray-900">${d.barang}</span> (Jml: ${d.jumlah})<br><span class="text-xs text-gray-500">${d.tujuan}</span></td>
                         <td class="p-4 align-top">${statusHtml}</td><td class="p-4 align-top">${photoHtml}</td>
-                        <td class="p-4 align-top text-center"><div class="flex gap-2">
+                        <td class="p-4 align-top text-center"><div class="flex justify-center gap-2">
                             <button onclick="cetakBarcodeTunggal('${d.id}')" class="text-gray-700 hover:text-black text-xl"><i class="fas fa-qrcode"></i></button>
                             <button onclick="cetakSuratJalanTunggal('${d.id}')" class="text-blue-600 hover:text-blue-800 text-xl"><i class="fas fa-print"></i></button>
                         </div></td>
@@ -146,16 +297,17 @@
             });
         }
 
-        function getTanggalIndo() {
+        function getTanggalIndo(customDate) {
             const bulanIndo = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
-            const date = new Date();
+            const date = customDate instanceof Date && !isNaN(customDate.getTime()) ? customDate : new Date();
             return `Cileungsi, ${date.getDate()} ${bulanIndo[date.getMonth()]} ${date.getFullYear()}`;
         }
 
         function cetakSuratJalanTunggal(id) {
             const item = dbCache.find(x => x.id === id); if(!item) return;
+            const tanggalBuat = parseWaktuDibuat(item.waktu_dibuat, item.id);
             document.getElementById('print-pengirim').innerText = item.pengirim;
-            document.getElementById('print-tanggal').innerText = getTanggalIndo();
+            document.getElementById('print-tanggal').innerText = getTanggalIndo(tanggalBuat);
 
             document.getElementById('print-tbody').innerHTML = `<tr><td style="border: 1px solid black; padding: 10px; text-align: center;">1</td><td style="border: 1px solid black; padding: 10px;">${item.barang}<br><span class="block text-gray-500 text-[10px] mt-1">ID: ${item.id}</span></td><td style="border: 1px solid black; padding: 10px; text-align: center;">${item.jumlah}</td><td style="border: 1px solid black; padding: 10px;">${item.tujuan}<br><span class="block text-gray-500 text-[10px] mt-1">${item.alamat}</span></td><td style="border: 1px solid black; padding: 10px;">${item.up}</td></tr>`;
             
